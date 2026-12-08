@@ -1474,11 +1474,16 @@ async function initPresenceTracking() {
         if (!currentPresenceSessionId) {
             currentPresenceSessionId = "sess_" + Math.random().toString(36).substring(2, 9) + "_" + Date.now();
         }
-        const sessionRef = ref(rtdb, `sensunshop/presence/${currentPresenceSessionId}`);
-        currentPresenceRef = sessionRef;
 
         function writePresenceData() {
             const activeUser = auth.currentUser;
+            if (!activeUser) {
+                currentPresenceRef = null;
+                return;
+            }
+            const sessionId = currentPresenceSessionId + "_" + activeUser.uid;
+            const sessionRef = ref(rtdb, `sensunshop/presence/${sessionId}`);
+            currentPresenceRef = sessionRef;
             const ua = navigator.userAgent || '';
             const isAndroidApp = /SensunShopApp|Android.*wv|Version\/.*Chrome/i.test(ua) || window.location.search.includes('source=android_app') || window.location.search.includes('app=android');
             const isAndroid = /android/i.test(ua);
@@ -1494,8 +1499,8 @@ async function initPresenceTracking() {
             const pathName = window.location.pathname ? window.location.pathname.split('/').pop() : "sensunshop.html";
 
             const presenceData = {
-                sessionId: currentPresenceSessionId,
-                uid: isRegistered ? activeUser.uid : null,
+                sessionId,
+                uid: activeUser.uid,
                 displayName: isRegistered 
                     ? (activeUser.displayName || (activeUser.email ? activeUser.email.split('@')[0] : "Usuario"))
                     : (isAndroidApp ? "Usuario App Android" : (isAndroid ? "Visitante Web Android" : (isIOS ? "Visitante en iPhone" : "Visitante Web"))),
@@ -1510,7 +1515,7 @@ async function initPresenceTracking() {
                 lastActiveAt: Date.now()
             };
 
-            set(sessionRef, presenceData).catch((err) => {
+            set(sessionRef, presenceData).then(() => onDisconnect(sessionRef).remove()).catch((err) => {
                 console.warn("[Sensun Presence] Aviso al escribir presencia:", err);
             });
         }
@@ -1520,7 +1525,6 @@ async function initPresenceTracking() {
         subscribeWhilePageOpen(() => onValue(connectedRef, snap => {
             presenceConnected = snap.val() === true;
             if (!presenceConnected) return;
-            onDisconnect(sessionRef).remove().catch(() => {});
             if (!document.hidden) writePresenceData();
         }));
 
@@ -3374,7 +3378,7 @@ function renderCommentsForm() {
                 </div>
             ` : ''}
             <div class="comment-input-wrapper">
-                <textarea id="comment-textarea-input" class="comment-textarea" placeholder="Escribe un comentario anónimo..." rows="2" required></textarea>
+                <textarea id="comment-textarea-input" class="comment-textarea" placeholder="Escribe un comentario anónimo..." rows="2" maxlength="2000" required></textarea>
             </div>
             <div class="comments-form-bottom">
                 <span class="anon-notice">🔒 Tu identidad es anónima al público</span>

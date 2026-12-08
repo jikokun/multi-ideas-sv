@@ -4,18 +4,19 @@
     ".write": false,
     "sensunshop": {
       "presence": {
-        ".read": true,
-        ".write": true,
+        ".read": "auth != null && auth.token.admin === true",
         ".indexOn": [
           "uid"
-        ]
-      },
-      "$other": {
-        ".write": "auth != null && $other !== 'businesses' && $other !== 'users'",
-        ".read": "$other !== 'users'"
+        ],
+        "$sessionId": {
+          ".write": "(auth != null && auth.token.admin === true && !newData.exists()) || (auth != null && (!data.exists() || data.child('uid').val() === auth.uid) && (!newData.exists() || newData.child('uid').val() === auth.uid))",
+          ".validate": "newData.hasChildren(['uid', 'sessionId']) && newData.child('sessionId').val() === $sessionId"
+        }
       },
       "businesses": {
-        ".indexOn": ["hasOffer"],
+        ".indexOn": [
+          "hasOffer"
+        ],
         "$businessId": {
           ".write": "auth != null && auth.token.admin === true && (!newData.exists() || (newData.child('hasCatalog').val() === data.child('hasCatalog').val() && newData.child('catalogUid').val() === data.child('catalogUid').val() && newData.child('catalogUrl').val() === data.child('catalogUrl').val()))"
         },
@@ -27,38 +28,86 @@
           ".read": "auth != null && (auth.uid === $uid || auth.token.admin === true)",
           ".write": "auth != null && (auth.uid === $uid || auth.token.admin === true)"
         }
+      },
+      "news": {
+        ".read": true,
+        ".write": "auth != null && auth.token.admin === true",
+        ".indexOn": [
+          "timestamp",
+          "isActive",
+          "badge"
+        ]
+      },
+      "bulletins": {
+        ".read": true,
+        ".write": "auth != null && auth.token.admin === true"
+      },
+      "boletines": {
+        ".read": true,
+        ".write": "auth != null && auth.token.admin === true"
+      },
+      "offers": {
+        ".read": true,
+        ".write": "auth != null && auth.token.admin === true"
+      },
+      "app_config": {
+        ".read": true,
+        ".write": "auth != null && auth.token.admin === true"
+      },
+      "creation_history": {
+        ".read": "auth != null && auth.token.admin === true",
+        ".write": "auth != null && auth.token.admin === true"
+      },
+      "ratings": {
+        ".read": true,
+        "$businessId": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid || (auth != null && auth.token.admin === true && !newData.exists())",
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5 && newData.val() % 1 === 0"
+          }
+        }
       }
     },
     "sensun_shop": {
       ".read": true,
-      ".write": "auth != null"
+      ".write": "auth != null && auth.token.admin === true"
     },
     "wolftrack": {
-      ".read": true,
       "materials": {
-        ".read": true,
         "$uid": {
-          ".read": true,
-          ".write": "auth != null && (auth.uid == $uid || auth.token.email == 'joel.claroso@gmail.com')"
+          ".read": "auth != null && (auth.uid === $uid || auth.token.admin === true)",
+          ".write": "auth != null && (auth.uid === $uid || auth.token.admin === true)"
         }
       }
     },
     "comments": {
-      ".read": true,
-      ".write": true
+      ".read": "auth != null && auth.token.admin === true",
+      "$businessId": {
+        ".read": true,
+        ".indexOn": [
+          "timestamp",
+          "uid"
+        ],
+        "$commentId": {
+          ".write": "(auth != null && auth.token.admin === true && !newData.exists()) || (auth != null && ((data.exists() && data.child('uid').val() === auth.uid) || (!data.exists() && newData.child('uid').val() === auth.uid)))",
+          ".validate": "newData.hasChildren(['uid', 'text']) && (!data.exists() || newData.child('uid').val() === data.child('uid').val()) && (data.exists() ? newData.child('timestamp').val() === data.child('timestamp').val() : newData.child('timestamp').isNumber())",
+          "text": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 2000"
+          },
+          "editedAt": {
+            ".validate": "newData.isNumber()"
+          }
+        }
+      }
     },
     "laboratorio_ventas": {
       ".read": true,
       ".write": true
     },
-    "test_conexion": {
-      ".read": true,
-      ".write": true
-    },
     "users": {
-      ".read": true,
+      ".read": "auth != null && auth.token.admin === true",
       "$uid": {
-        ".read": true,
+        ".read": "auth != null && (auth.uid === $uid || auth.token.admin === true)",
         ".write": "auth != null && (auth.uid === $uid || auth.token.admin === true)"
       }
     },

@@ -2317,12 +2317,17 @@ async function connectFirebaseToAuth(authUI, fb) {
             if (!scriptPresenceSessionId) {
                 scriptPresenceSessionId = "sess_" + Math.random().toString(36).substring(2, 9) + "_" + Date.now();
             }
-            const sessionRef = ref(rtdb, `sensunshop/presence/${scriptPresenceSessionId}`);
-            scriptPresenceRef = sessionRef;
             const connectedRef = ref(rtdb, ".info/connected");
 
             function writeCurrentPresence() {
                 const activeUser = auth.currentUser;
+                if (!activeUser) {
+                    scriptPresenceRef = null;
+                    return;
+                }
+                const sessionId = scriptPresenceSessionId + "_" + activeUser.uid;
+                const sessionRef = ref(rtdb, `sensunshop/presence/${sessionId}`);
+                scriptPresenceRef = sessionRef;
                 const ua = navigator.userAgent || '';
                 const isAndroidApp = /SensunShopApp|Android.*wv|Version\/.*Chrome/i.test(ua) || window.location.search.includes('source=android_app') || window.location.search.includes('app=android');
                 const isAndroid = /android/i.test(ua);
@@ -2339,8 +2344,8 @@ async function connectFirebaseToAuth(authUI, fb) {
                 const pathName = window.location.pathname ? window.location.pathname.split('/').pop() : "index.html";
 
                 const data = {
-                    sessionId: scriptPresenceSessionId,
-                    uid: isRegistered ? activeUser.uid : null,
+                    sessionId,
+                    uid: activeUser.uid,
                     displayName: isRegistered 
                         ? userData.displayName
                         : (isAndroid ? "Visitante en App/Móvil Android" : (isIOS ? "Visitante en iPhone" : "Visitante Web")),
@@ -2355,14 +2360,13 @@ async function connectFirebaseToAuth(authUI, fb) {
                     lastActiveAt: Date.now()
                 };
 
-                set(sessionRef, data).catch(() => {});
+                set(sessionRef, data).then(() => onDisconnect(sessionRef).remove()).catch(() => {});
             }
 
             refreshScriptPresence = writeCurrentPresence;
             fb.subscribeWhilePageOpen(() => onValue(connectedRef, snap => {
                 scriptPresenceConnected = snap.val() === true;
                 if (!scriptPresenceConnected) return;
-                onDisconnect(sessionRef).remove().catch(() => {});
                 if (!document.hidden) writeCurrentPresence();
             }));
 

@@ -112,14 +112,16 @@ test('la función HTTP admite toggle, playpause, .php y cmd, con texto o JSON', 
     const calls = [];
     const context = {
         exports: {}, functions: { https: { onRequest: handler => handler } },
-        admin: { database: () => ({ ref: () => ({}) }) },
+        getDatabase: () => ({ ref: () => ({}) }),
         toggleSpotifyPlayback: async ({ user }) => {
             calls.push(user);
             return { status: 200, success: true, action: 'pause', is_playing: false, message: 'Música pausada.' };
         },
         spotifyApiFetch() {}, getFallbackDeviceId() {}, console
     };
-    vm.runInNewContext(source.slice(source.indexOf('exports.spotifyControl =')), context);
+    const exportSource = source.match(/^exports\.spotifyControl = [\s\S]*?^\}\);/m);
+    assert.ok(exportSource, 'Se debe poder cargar el manejador HTTP de Spotify');
+    vm.runInNewContext(exportSource[0], context);
     for (const [route, query] of [
         ['/spotify/toggle', { user: 'Jikokun2' }],
         ['/spotify/playpause.php', { user: 'jikokun2', format: 'json' }],

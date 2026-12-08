@@ -9,12 +9,17 @@
  * Canal Android: sensun_news_channel
  */
 
-const functions = require("firebase-functions");
-const admin = require("firebase-admin");
+const functions = require("firebase-functions/v1");
+const { initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { getDatabase } = require("firebase-admin/database");
+const { getMessaging } = require("firebase-admin/messaging");
+const { getStorage } = require("firebase-admin/storage");
+const { avatarPath, createImageUploadHandler } = require('./image_upload');
 const { toggleSpotifyPlayback } = require("./spotify_toggle");
 
 // Inicializar SDK de Administración de Firebase con credenciales nativas del servidor
-admin.initializeApp();
+initializeApp();
 
 /**
  * ------------------------------------------------------------------------------
@@ -74,7 +79,7 @@ exports.sendNewsNotificationOnCreate = functions.database
 
         try {
             console.log(`[FCM Engine] Enviando Data-Only push para noticia ID: ${newsId} al tópico 'news'...`);
-            const response = await admin.messaging().send(message);
+            const response = await getMessaging().send(message);
             console.log(`[FCM Engine] ✅ Push enviado exitosamente. FCM Message ID: ${response}`);
             return { success: true, messageId: response };
         } catch (error) {
@@ -120,7 +125,7 @@ exports.sendOfferNotificationOnCreate = functions.database
         };
 
         try {
-            const response = await admin.messaging().send(message);
+            const response = await getMessaging().send(message);
             console.log(`[FCM Engine] ✅ Oferta notificada con éxito: ${response}`);
             return { success: true, messageId: response };
         } catch (error) {
@@ -172,7 +177,7 @@ exports.sendTestPushNotification = functions.https.onRequest(async (req, res) =>
     };
 
     try {
-        const response = await admin.messaging().send(payload);
+        const response = await getMessaging().send(payload);
         return res.status(200).json({
             success: true,
             mode: "data-only",
@@ -193,18 +198,12 @@ exports.sendTestPushNotification = functions.https.onRequest(async (req, res) =>
  * Helper de seguridad para verificar autenticación de Administrador
  */
 async function verifyAdminAuth(req) {
-    const authHeader = req.headers.authorization || req.headers.Authorization;
-    let token = null;
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-        token = authHeader.split("Bearer ")[1];
-    } else if (req.query && req.query.token) {
-        token = req.query.token;
-    }
-    if (!token) return false;
+    const bearer = /^Bearer ([^\s]+)$/.exec(req.get("Authorization") || "");
+    if (!bearer) return false;
     try {
-        const decoded = await admin.auth().verifyIdToken(token);
-        return decoded && (decoded.admin === true);
-    } catch (e) {
+        const decoded = await getAuth().verifyIdToken(bearer[1], true);
+        return decoded.admin === true;
+    } catch (_) {
         return false;
     }
 }
@@ -237,7 +236,7 @@ exports.getAuthUsers = functions.https.onRequest(async (req, res) => {
         let nextPageToken;
 
         do {
-            const listUsersResult = await admin.auth().listUsers(1000, nextPageToken);
+            const listUsersResult = await getAuth().listUsers(1000, nextPageToken);
             listUsersResult.users.forEach((userRecord) => {
                 const isGoogle = (userRecord.providerData || []).some(p => p.providerId === "google.com");
                 const mainProvider = (userRecord.providerData && userRecord.providerData[0]) ? userRecord.providerData[0].providerId : (isGoogle ? "google.com" : "password");
@@ -299,10 +298,10 @@ exports.syncAuthUsersToDatabase = functions.https.onRequest(async (req, res) => 
     try {
         let syncedCount = 0;
         let nextPageToken;
-        const db = admin.database();
+        const db = getDatabase();
 
         do {
-            const listUsersResult = await admin.auth().listUsers(1000, nextPageToken);
+            const listUsersResult = await getAuth().listUsers(1000, nextPageToken);
             const updates = {};
 
             listUsersResult.users.forEach((userRecord) => {
@@ -370,7 +369,7 @@ exports.onUserCreated = functions.auth.user().onCreate(async (userRecord) => {
             platform: "web"
         };
 
-        const db = admin.database();
+        const db = getDatabase();
         await db.ref(`sensunshop/users/${userRecord.uid}`).set(userObj);
         console.log(`[onUserCreated] ✅ Usuario ${userRecord.uid} sincronizado en sensunshop/users`);
         return null;
@@ -385,15 +384,16 @@ exports.onUserCreated = functions.auth.user().onCreate(async (userRecord) => {
  * 7. TRIGGER AUTOMÁTICO: USUARIO ELIMINADO EN FIREBASE AUTH
  * ------------------------------------------------------------------------------
  */
-exports.onUserDeleted = functions.auth.user().onDelete(async (userRecord) => {
+exports.onUserDeleted = functions.runWith({ failurePolicy: true }).auth.user().onDelete(async (userRecord) => {
     try {
         const uid = userRecord.uid;
-        const db = admin.database();
+        const db = getDatabase();
 
         // Limpiar perfil público de Sensun Shop y datos privados del usuario
-        await Promise.allSettled([
+        await Promise.all([
             db.ref(`sensunshop/users/${uid}`).remove(),
-            db.ref(`users/${uid}`).remove()
+            db.ref(`users/${uid}`).remove(),
+            getStorage().bucket().file(avatarPath(uid)).delete({ ignoreNotFound: true })
         ]);
 
         // Limpiar sesiones de presencia activas asociadas al UID
@@ -406,11 +406,11 @@ exports.onUserDeleted = functions.auth.user().onDelete(async (userRecord) => {
             await db.ref().update(updates);
         }
 
-        console.log(`[onUserDeleted] ✅ Datos y presencia del usuario ${uid} retirados exitosamente.`);
+        console.log('[onUserDeleted] Datos de cuenta retirados.');
         return null;
     } catch (error) {
-        console.error("[onUserDeleted] ❌ Error limpiando datos de usuario eliminado:", error);
-        return null;
+        console.error("[onUserDeleted] No se pudo limpiar la cuenta.", { code: error.code || "cleanup_error" });
+        throw error;
     }
 });
 
@@ -487,7 +487,7 @@ async function tryRefreshWithSpotify(refreshToken, clientId, clientSecret) {
 }
 
 async function getValidSpotifyToken(userId, forceRefresh = false) {
-    const db = admin.database();
+    const db = getDatabase();
     const user = (userId || "jikokun2").toLowerCase().trim();
     const snap = await db.ref(`stream/spotify_auth/${user}`).once("value");
     const authData = snap.val() || {};
@@ -607,7 +607,7 @@ exports.spotifyControl = functions.https.onRequest(async (req, res) => {
 
     const songQuery = req.query.song_name || req.query.song || req.query.q || req.query.songname || bodyObj.song_name || bodyObj.song || "";
 
-    const db = admin.database();
+    const db = getDatabase();
     const cooldownRef = db.ref(`stream/spotify_live/cooldowns/${user}`);
 
     try {
@@ -1196,6 +1196,12 @@ exports.spotifyControl = functions.https.onRequest(async (req, res) => {
         return res.status(500).send(`Error en servidor: ${err.message}`);
     }
 });
+
+exports.uploadSensunShopImage = functions.runWith({ memory: '512MB', timeoutSeconds: 30, maxInstances: 5 })
+    .https.onRequest(createImageUploadHandler({
+        verifyToken: token => getAuth().verifyIdToken(token, true),
+        getBucket: () => getStorage().bucket()
+    }));
 
 exports.saveBusinessCatalog = require('./catalog').saveBusinessCatalog;
 exports.getBusinessCatalog = require('./public_catalog').getBusinessCatalog;

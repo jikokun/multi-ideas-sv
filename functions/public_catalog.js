@@ -1,5 +1,5 @@
-const functions = require("firebase-functions");
-const admin = require("firebase-admin");
+const functions = require("firebase-functions/v1");
+const { getDatabase } = require("firebase-admin/database");
 const { wolfApp } = require("./catalog");
 const { withDeadline } = require("./deadline");
 
@@ -59,8 +59,8 @@ function createPublicCatalogHandler({ getBusiness, getMaterials, timeoutMs = 100
     };
 }
 const handler = createPublicCatalogHandler({
-    getBusiness: async id => (await admin.database().ref(`sensunshop/businesses/${id}`).once("value")).val(),
-    getMaterials: async uid => (await admin.database(wolfApp()).ref(`wolftrack/materials/${uid}`).once("value")).val()
+    getBusiness: async id => (await getDatabase().ref(`sensunshop/businesses/${id}`).once("value")).val(),
+    getMaterials: async uid => (await getDatabase(wolfApp()).ref(`wolftrack/materials/${uid}`).once("value")).val()
 });
 exports.getBusinessCatalog = functions.https.onRequest(handler);
 exports.createPublicCatalogHandler = createPublicCatalogHandler;

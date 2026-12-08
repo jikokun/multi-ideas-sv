@@ -1,5 +1,7 @@
-﻿const functions = require("firebase-functions");
-const admin = require("firebase-admin");
+﻿const functions = require("firebase-functions/v1");
+const { applicationDefault, getApps, initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { getDatabase } = require("firebase-admin/database");
 const { withDeadline } = require("./deadline");
 
 const WOLF_PROJECT = "com-example-jikopuntos-f9ff5";
@@ -76,13 +78,13 @@ function mergeBusiness(current, business, linkage, createOnly = false) {
 }
 
 function wolfApp() {
-    return admin.apps.find(app => app.name === "wolftrack-validation") || admin.initializeApp({ credential: admin.credential.applicationDefault(), projectId: WOLF_PROJECT, databaseURL: WOLF_DATABASE }, "wolftrack-validation");
+    return getApps().find(app => app.name === "wolftrack-validation") || initializeApp({ credential: applicationDefault(), projectId: WOLF_PROJECT, databaseURL: WOLF_DATABASE }, "wolftrack-validation");
 }
 const handler = createHandler({
-    verifyToken: token => admin.auth().verifyIdToken(token, true),
-    getWolfUser: uid => admin.auth(wolfApp()).getUser(uid),
+    verifyToken: token => getAuth().verifyIdToken(token, true),
+    getWolfUser: uid => getAuth(wolfApp()).getUser(uid),
     getWolfRecord: async uid => {
-        const userRef = admin.database(wolfApp()).ref(`wolftrack/users/${uid}`);
+        const userRef = getDatabase(wolfApp()).ref(`wolftrack/users/${uid}`);
         const [code, email] = await Promise.all([
             userRef.child("catalogCode").once("value"),
             userRef.child("catalogEmail").once("value")
@@ -90,7 +92,7 @@ const handler = createHandler({
         return { catalogCode: code.val(), catalogEmail: email.val() };
     },
     saveBusiness: async (id, business, linkage, createOnly) => {
-        const result = await admin.database().ref(`sensunshop/businesses/${id}`).transaction(current => mergeBusiness(current, business, linkage, createOnly));
+        const result = await getDatabase().ref(`sensunshop/businesses/${id}`).transaction(current => mergeBusiness(current, business, linkage, createOnly));
         return { committed: result.committed, conflict: !result.committed && createOnly && result.snapshot.exists() };
     }
 });

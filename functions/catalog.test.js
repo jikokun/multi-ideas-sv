@@ -61,8 +61,8 @@ test('rejects unauthorized, mismatched or unverified accounts without writing', 
   const f=fixture(overrides); const r=await f.run({enabled:true,code:'WT-AbC123',email:'test@example.com'}); assert.ok(r.statusCode >= 400); assert.equal(f.saved,null);
  }
 });
-test('rejects invalid code and handles disable without replacing UID', async () => {
+test('rejects an invalid code and clears the linkage on disable', async () => {
  const f=fixture(); let r=await f.run({enabled:true,code:'wt-AbC123',email:'test@example.com'}); assert.equal(r.statusCode,400); assert.equal(f.saved,null);
- r=await f.run({enabled:false}); assert.equal(r.statusCode,200); assert.deepEqual(f.saved[2],{hasCatalog:false});
+ r=await f.run({enabled:false}); assert.equal(r.statusCode,200); assert.deepEqual(f.saved[2],{hasCatalog:false,catalogUid:null,catalogUrl:null});
 });
 
