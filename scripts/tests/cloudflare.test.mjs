@@ -79,6 +79,8 @@ test('paquete público y rutas en el runtime local de Cloudflare', { timeout: 12
       assert.equal(new URL(response.headers.get('location'), base).search, '?prueba=1', from);
     }
     assert.equal(routes.has('/admin'), false);
+    await expectAsset('/admin/catalogos/', 'admin/catalogos/index.html');
+    await expectAsset('/catalogo/?id=prueba-0123456789abcdef', 'catalogo/index.html');
     assert.equal(routes.get('/sensunshop'), '/sensunshop.html');
     assert.equal(routes.get('/mini_widgets/'), '/mini_widgets/index.html');
     assert.equal(redirects.get('/mini_widgets'), '/mini_widgets/');

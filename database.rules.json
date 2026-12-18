@@ -2,6 +2,25 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "catalogos": {
+      ".read": "auth != null && auth.token.admin === true",
+      "$slug": {
+        ".read": "data.child('published').val() === true",
+        ".write": "auth != null && auth.token.admin === true && newData.exists() && ((!data.exists() && newData.child('revision').val() === 1) || (data.exists() && newData.child('revision').val() === data.child('revision').val() + 1))",
+        ".validate": "$slug.matches(/^[a-z0-9-]{1,48}-[a-f0-9]{16}$/) && newData.hasChildren(['title','revision','updatedAt','published']) && (newData.child('published').val() === false || newData.child('pages/0').exists())",
+        "title": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 90" },
+        "revision": { ".validate": "newData.isNumber()" },
+        "updatedAt": { ".validate": "newData.isNumber() && newData.val() <= now" },
+        "published": { ".validate": "newData.isBoolean()" },
+        "pages": {
+          ".validate": "newData.hasChild('0')",
+          "$index": {
+            ".validate": "$index.matches(/^(0|[1-9][0-9]?)$/) && newData.isString() && newData.val().matches(/^[a-zA-Z0-9_-]{10,128}$/)"
+          }
+        },
+        "$other": { ".validate": false }
+      }
+    },
     "sensunshop": {
       "businesses": {
         ".read": true,
