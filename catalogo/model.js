@@ -26,7 +26,22 @@ export function driveId(value) {
 
 export function imageUrl(id, size = 2000) {
     if (!idPattern.test(id)) throw new Error("Imagen de Drive no válida.");
-    return "https://lh3.googleusercontent.com/d/" + id + "=s" + size;
+    return "https://lh3.googleusercontent.com/d/" + id + "=s" + size + (size < 2000 ? "-rj" : "");
+}
+
+// Usar los mismos tamaños al girar o ajustar la ventana evita descargas casi idénticas.
+export function readingSize(width, pixelRatio, zoom) {
+    if (zoom) return 2000;
+    const height = width * 11 / 8.5 * Math.min(pixelRatio, 2);
+    return [800, 1024, 1280, 1600].find(size => size >= height) || 1600;
+}
+
+export function swipeStep(dx, dy, duration, width) {
+    const distance = Math.abs(dx);
+    if (distance < 1.25 * Math.abs(dy)) return 0;
+    const threshold = Math.min(64, Math.max(32, width * 0.1));
+    if (distance < threshold && !(distance >= 22 && duration < 220)) return 0;
+    return dx < 0 ? 1 : -1;
 }
 
 // Drive puede tardar en generar una de las dos vistas al compartir un archivo.

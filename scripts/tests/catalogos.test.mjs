@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { createSlug, driveId, imageUrl, spread, validPages } from "../../catalogo/model.js";
+import { createSlug, driveId, imageUrl, readingSize, spread, swipeStep, validPages } from "../../catalogo/model.js";
 
 const id = "1A2b3c4D5_e-fgHIJ";
 const readRules = async name => JSON.parse(await readFile(new URL("../../" + name, import.meta.url), "utf8"));
@@ -25,6 +25,26 @@ test("solo se aceptan archivos en Drive y se guardan los identificadores", () =>
         "https://drive.google.com/open?id=../secret.txt"]) assert.equal(driveId(link), null);
     assert.ok(validPages([id]));
     for (const pages of [[], [null], ["https://example.com"], Array(101).fill(id)]) assert.equal(validPages(pages), false);
+});
+
+test("el visor limita la resolución al leer y reserva el detalle original para el zoom", () => {
+    assert.equal(readingSize(370, 3, false), 1024);
+    assert.equal(readingSize(600, 2, false), 1600);
+    assert.equal(readingSize(1200, 3, false), 1600);
+    assert.equal(readingSize(370, 3, true), 2000);
+    assert.equal(driveId(imageUrl(id, 1024)), id);
+    assert.match(imageUrl(id, 1024), /=s1024-rj$/);
+    assert.match(imageUrl(id, 2000), /=s2000$/);
+});
+
+test("los gestos horizontales avanzan o retroceden sin confundir toques ni desplazamiento vertical", () => {
+    assert.equal(swipeStep(-90, 4, 360, 390), 1);
+    assert.equal(swipeStep(65, -20, 480, 390), -1);
+    assert.equal(swipeStep(-25, 3, 110, 390), 1);
+    assert.equal(swipeStep(-25, 3, 440, 390), 0);
+    assert.equal(swipeStep(3, 1, 100, 390), 0);
+    assert.equal(swipeStep(-55, 120, 160, 390), 0);
+    assert.equal(swipeStep(70, 66, 180, 390), 0);
 });
 
 test("la portada, los pares y la última página quedan accesibles en ambas orientaciones", () => {

@@ -1,7 +1,7 @@
 import { auth, rtdb, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from "/firebase-config.js";
 import { get, ref, set, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
-import { createSlug, driveId, loadImage, MAX_PAGES, validPages } from "/catalogo/model.js";
-import { showReader } from "/catalogo/reader.js";
+import { createSlug, driveId, loadImage, MAX_PAGES, validPages } from "/catalogo/model.js?v=3";
+import { showReader } from "/catalogo/reader.js?v=3";
 import { uploadPage } from "./drive.js?v=2";
 
 const $ = id => document.getElementById(id);

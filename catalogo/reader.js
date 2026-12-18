@@ -1,4 +1,4 @@
-import { loadImage, spread } from "./model.js";
+import { loadImage, readingSize, spread, swipeStep } from "./model.js?v=3";
 
 const icons = {
     book: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
@@ -26,7 +26,9 @@ export function showReader(root, { title, pages }, close) {
             ${button("full", "Pantalla completa")}
             ${close ? button("close", "Cerrar vista previa") : button("share", "Compartir catálogo")}
         </div>
-        <div class="reader-stage"><div class="reader-book"></div></div>
+        <div class="reader-stage"><div class="reader-book"></div>
+            <span class="reader-swipe-hint" hidden>‹ &nbsp; Deslizá para pasar página &nbsp; ›</span>
+        </div>
         <div class="reader-controls">
             ${button("prev", "Página anterior")}
             <output aria-live="polite"></output>
@@ -39,72 +41,105 @@ export function showReader(root, { title, pages }, close) {
     const range = root.querySelector("input");
     const control = name => root.querySelector(`[data-control="${name}"]`);
     let index = 0, visible = [], wide = false, zoom = false;
-    let startTouch;
+    const hint = stage.querySelector(".reader-swipe-hint");
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    const cache = new Map();
+    let drag, suppressClick = false, renderId = 0, size;
     const events = new AbortController();
 
-    function page(i) {
-        const sheet = document.createElement("div");
-        sheet.className = "reader-sheet";
+    // Conservar la imagen decodificada para pasar de hoja sin otra descarga.
+    function request(i, resolution, priority) {
+        const key = i + ":" + resolution;
+        const existing = cache.get(key);
+        if (existing) {
+            if (priority === "high") existing.img.fetchPriority = "high";
+            return existing;
+        }
         const img = new Image();
+        img.decoding = "async";
+        img.fetchPriority = priority;
         img.alt = "Página " + (i + 1) + " de " + title;
         img.draggable = false;
-        loadImage(img, pages[i], 2000, () => {
+        const entry = { img, i, resolution };
+        cache.set(key, entry);
+        entry.ready = new Promise(resolve => {
+            img.onload = async () => {
+                if (img.decode) await img.decode().catch(() => {});
+                resolve(true);
+            };
+            loadImage(img, pages[i], resolution, () => {
+                cache.delete(key);
+                resolve(false);
+            });
+        });
+        return entry;
+    }
+
+    function preload(turn) {
+        if (turn !== renderId || zoom || navigator.connection?.saveData) return;
+        const ahead = visible.at(-1) + 1;
+        const behind = visible[0] - 1;
+        for (const i of [ahead, ahead + 1, behind, behind - 1]) {
+            if (i >= 0 && i < pages.length) request(i, size, "low");
+        }
+    }
+
+    function page(i, entry) {
+        const sheet = document.createElement("div");
+        sheet.className = "reader-sheet pending";
+        const preview = zoom && cache.get(i + ":" + size)?.img;
+        if (preview?.complete && preview.naturalWidth) sheet.append(preview);
+        else sheet.textContent = "Cargando página " + (i + 1) + "…";
+        entry.ready.then(loaded => {
+            if (!book.contains(sheet)) return;
+            sheet.classList.remove("pending");
+            if (loaded) {
+                sheet.replaceChildren(entry.img);
+                return;
+            }
+            if (sheet.querySelector("img")) return;
             sheet.textContent = "No se pudo cargar la página " + (i + 1) + ".";
             const retry = document.createElement("button");
             retry.type = "button";
             retry.textContent = "Reintentar";
-            retry.onclick = e => { e.stopPropagation(); sheet.replaceWith(page(i)); };
+            retry.onclick = e => { e.stopPropagation(); draw(); };
             sheet.append(retry);
         });
-        sheet.append(img);
         return sheet;
     }
 
-    function draw(animate = false) {
+    function draw(animate = false, offset = 0) {
+        resetDrag();
+        book.getAnimations().forEach(animation => animation.cancel());
+        const turn = ++renderId;
         const before = visible;
         const previousSheets = Array.from(book.children).slice(0, before.length);
         visible = spread(index, pages.length, wide && !zoom);
         const forward = visible[0] > before[0];
+        if (!zoom) stage.classList.remove("enlarged");
         const scale = zoom ? 2.25 : 1;
         const width = Math.min((stage.clientWidth - 20) / visible.length, (stage.clientHeight - 16) * 8.5 / 11);
+        const resolution = readingSize(width, window.devicePixelRatio, zoom);
+        if (!zoom) size = resolution;
+        for (const [key, item] of cache) {
+            const nearby = item.i >= visible[0] - 2 && item.i <= visible.at(-1) + 2;
+            if (nearby && (item.resolution === size || (zoom && item.i === index))) continue;
+            cache.delete(key);
+            if (!item.img.complete) {
+                item.img.onload = item.img.onerror = null;
+                item.img.removeAttribute("src");
+            }
+        }
+        const requested = visible.map(i => request(i, resolution, "high"));
+        Promise.all(requested.map(item => item.ready)).then(() => preload(turn));
         book.style.setProperty("--sheet", Math.floor(width * scale) + "px");
         book.classList.toggle("paired", visible.length === 2);
         stage.classList.toggle("enlarged", zoom);
+        hint.hidden = zoom || index !== 0 || pages.length < 2 || stage.clientHeight - width * 11 / 8.5 < 106;
         stage.scrollTo(0, 0);
-        book.replaceChildren(...visible.map(page));
-        if (animate && before[0] !== visible[0] && !zoom && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-            const leaf = forward ? previousSheets.at(-1) : previousSheets[0];
-            leaf.getAnimations().forEach(animation => animation.cancel());
-            leaf.setAttribute("aria-hidden", "true");
-            leaf.classList.add("turning");
-            const paired = visible.length === 2;
-            leaf.style.left = paired && forward ? "50%" : "0";
-            leaf.style.transformOrigin = forward ? "left" : "right";
-            book.append(leaf);
-            const direction = forward ? -1 : 1;
-            const flip = leaf.animate([
-                { transform: "rotateY(0)", filter: "brightness(1)" },
-                { transform: "rotateY(" + direction * 92 + "deg)", filter: "brightness(.7)" }
-            ], { duration: 320, easing: "ease-in" });
-            flip.onfinish = () => leaf.remove();
-            if (paired) {
-                const incoming = book.children[forward ? 0 : 1];
-                incoming.style.transformOrigin = forward ? "right" : "left";
-                const unfold = incoming.animate([
-                    { transform: "rotateY(" + -direction * 90 + "deg)", filter: "brightness(.7)" },
-                    { transform: "rotateY(0)", filter: "brightness(1)" }
-                ], { duration: 310, delay: 300, easing: "ease-out", fill: "backwards" });
-                if (before.length === 2) {
-                    const under = previousSheets[forward ? 0 : 1];
-                    under.getAnimations().forEach(animation => animation.cancel());
-                    under.classList.add("turning");
-                    under.setAttribute("aria-hidden", "true");
-                    under.style.left = forward ? "0" : "50%";
-                    under.style.zIndex = "0";
-                    book.append(under);
-                    unfold.onfinish = () => under.remove();
-                }
-            }
+        book.replaceChildren(...visible.map((i, pos) => page(i, requested[pos])));
+        if (animate && before.length && before[0] !== visible[0] && !zoom && !reducedMotion.matches) {
+            animateTurn(previousSheets, forward, width, offset);
         }
         range.value = index + 1;
         range.disabled = pages.length === 1;
@@ -114,10 +149,52 @@ export function showReader(root, { title, pages }, close) {
         control("zoom").setAttribute("aria-pressed", zoom);
     }
 
-    function go(to, animate = true) {
-        if (to < 0 || to >= pages.length) return;
+    function animateTurn(previousSheets, forward, width, offset) {
+        const leaf = forward ? previousSheets.at(-1) : previousSheets[0];
+        leaf.getAnimations().forEach(animation => animation.cancel());
+        leaf.setAttribute("aria-hidden", "true");
+        leaf.classList.add("turning");
+        const paired = visible.length === 2;
+        leaf.style.left = paired && forward ? "50%" : "0";
+        leaf.style.transformOrigin = forward ? "left" : "right";
+        book.append(leaf);
+        const direction = forward ? -1 : 1;
+        if (offset && !paired && previousSheets.length === 1) {
+            const options = { duration: 195, easing: "cubic-bezier(.22,.7,.27,1)" };
+            const slide = dx => ({ transform: "translate3d(" + dx + "px,0,0)" });
+            leaf.animate([slide(offset), slide(direction * width)], options).onfinish = () => leaf.remove();
+            book.firstElementChild.animate([slide(offset - direction * width), slide(0)], options);
+            return;
+        }
+        const flip = leaf.animate([
+            { transform: "rotateY(0)", filter: "brightness(1)" },
+            { transform: "rotateY(" + direction * 92 + "deg)", filter: "brightness(.7)" }
+        ], { duration: 205, easing: "ease-in" });
+        flip.onfinish = () => leaf.remove();
+        if (paired) {
+            const incoming = book.children[forward ? 0 : 1];
+            incoming.style.transformOrigin = forward ? "right" : "left";
+            const unfold = incoming.animate([
+                { transform: "rotateY(" + -direction * 90 + "deg)", filter: "brightness(.7)" },
+                { transform: "rotateY(0)", filter: "brightness(1)" }
+            ], { duration: 200, delay: 190, easing: "ease-out", fill: "backwards" });
+            if (previousSheets.length === 2) {
+                const under = previousSheets[forward ? 0 : 1];
+                under.getAnimations().forEach(animation => animation.cancel());
+                under.classList.add("turning");
+                under.setAttribute("aria-hidden", "true");
+                under.style.left = forward ? "0" : "50%";
+                under.style.zIndex = "0";
+                book.append(under);
+                unfold.onfinish = () => under.remove();
+            }
+        }
+    }
+
+    function go(to, animate = true, offset = 0) {
+        if (to < 0 || to >= pages.length || to === index) return;
         index = to;
-        draw(animate);
+        draw(animate, offset);
     }
     const next = () => go(visible.at(-1) + 1);
     const prev = () => go(visible[0] - 1);
@@ -145,25 +222,67 @@ export function showReader(root, { title, pages }, close) {
         }
     };
     book.onclick = e => {
-        if (zoom) return;
+        if (zoom || suppressClick || window.visualViewport?.scale > 1) return;
         const rect = book.getBoundingClientRect();
         if (e.clientX < rect.left + rect.width / 2) prev();
         else next();
     };
-    stage.addEventListener("touchstart", e => {
-        startTouch = e.touches.length === 1 ? e.touches[0] : null;
-    }, { passive: true });
-    stage.addEventListener("touchend", e => {
-        if (!startTouch || zoom) return;
-        const dx = e.changedTouches[0].clientX - startTouch.clientX;
-        const dy = e.changedTouches[0].clientY - startTouch.clientY;
-        startTouch = null;
-        if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy)) {
-            if (e.cancelable) e.preventDefault();
-            if (dx < 0) next();
-            else prev();
+
+    function resetDrag() {
+        drag?.neighbor?.remove();
+        drag = null;
+        book.style.transform = "";
+    }
+    stage.addEventListener("pointerdown", e => {
+        suppressClick = false;
+        if (!e.isPrimary || zoom || e.button !== 0 || e.target.closest("button") || window.visualViewport?.scale > 1) {
+            suppressClick = true;
+            return resetDrag();
         }
-    }, { passive: false });
+        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp, offset: 0 };
+    });
+    stage.addEventListener("pointermove", e => {
+        if (!drag || drag.id !== e.pointerId) return;
+        const dx = e.clientX - drag.x;
+        const dy = e.clientY - drag.y;
+        if (!suppressClick && Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+        suppressClick = true;
+        if (Math.abs(dy) > Math.abs(dx)) return resetDrag();
+        if (!stage.hasPointerCapture(e.pointerId)) stage.setPointerCapture(e.pointerId);
+        if (reducedMotion.matches || wide) return;
+        const edge = dx > 0 ? visible[0] === 0 : visible.at(-1) === pages.length - 1;
+        const target = index - Math.sign(dx);
+        if (drag.target !== target) {
+            drag.neighbor?.remove();
+            drag.target = target;
+            if (!edge && dx !== 0) {
+                drag.neighbor = page(target, request(target, size, "high"));
+                drag.neighbor.classList.add("neighbor");
+                drag.neighbor.setAttribute("aria-hidden", "true");
+                drag.neighbor.style.left = dx < 0 ? "100%" : "-100%";
+                book.append(drag.neighbor);
+            }
+        }
+        drag.offset = Math.sign(dx) * Math.min(Math.abs(dx) * (edge ? 0.12 : 0.8), stage.clientWidth * 0.6);
+        book.style.transform = "translate3d(" + drag.offset + "px,0,0)";
+    });
+    stage.addEventListener("pointerup", e => {
+        if (!drag || drag.id !== e.pointerId) return;
+        const { x, y, time, offset } = drag;
+        resetDrag();
+        const step = swipeStep(e.clientX - x, e.clientY - y, e.timeStamp - time, stage.clientWidth);
+        const to = step > 0 ? visible.at(-1) + 1 : visible[0] - 1;
+        if (step && to >= 0 && to < pages.length) {
+            suppressClick = true;
+            go(to, true, offset);
+        } else if (offset) {
+            book.animate([{ transform: "translateX(" + offset + "px)" }, { transform: "none" }], { duration: 135 });
+        }
+    });
+    stage.addEventListener("pointercancel", resetDrag);
+    stage.addEventListener("lostpointercapture", e => {
+        if (e.target === stage && drag?.id === e.pointerId) resetDrag();
+    });
     document.addEventListener("keydown", e => {
         if (e.target === range || e.altKey || e.ctrlKey || e.metaKey) return;
         const action = { ArrowRight: next, ArrowLeft: prev, Home: () => go(0), End: () => go(pages.length - 1) }[e.key];
@@ -175,6 +294,8 @@ export function showReader(root, { title, pages }, close) {
     });
     resize.observe(stage);
     return () => {
+        renderId++;
+        cache.clear();
         events.abort();
         resize.disconnect();
         root.replaceChildren();

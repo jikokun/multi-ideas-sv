@@ -12,6 +12,12 @@
 
 Los archivos que se suben se comparten individualmente para lectura por enlace desde la subida, incluso en borrador. Retirar el catálogo, quitar páginas o descartar cambios no elimina los archivos ni revoca sus permisos de Drive. Si hace falta retirar también una imagen, cambiá su acceso en Drive. El enlace público se puede reenviar. No hay control de acceso por comprador.
 
+## Lectura en el teléfono
+
+Deslizá hacia la izquierda para avanzar o hacia la derecha para retroceder. También podés tocar los lados de la hoja o usar las flechas. Al ampliar, arrastrar mueve la página para leer los detalles. Salí del zoom para volver a hojear.
+
+El visor pide a Drive imágenes adaptadas a la pantalla y reserva la versión de 2000 píxeles para el zoom. Una vez visible la página actual, prepara hasta dos páginas a cada lado, salvo cuando el navegador indica que se deben ahorrar datos. Los archivos originales y las direcciones de los catálogos no cambian.
+
 ## Puesta en servicio
 
 - Publicar el sitio con las carpetas `admin/catalogos/` y `catalogo/`. El enlace `https://multiideassv.com/catalogo/?id=<identificador>` funciona como una página estática con parámetro en GitHub Pages. El build de Cloudflare y Firebase Hosting incluye el editor independiente y el visor. Mantiene fuera de `dist` las dos pantallas antiguas del panel.

@@ -39,7 +39,17 @@
 }
 .reader-controls output { font-weight: 600; white-space: nowrap; text-align: center; min-width: 5em; }
 .reader-controls input { flex: 1; max-width: 320px; min-width: 0; accent-color: #50e2d6; cursor: pointer; }
-.reader-stage { display: grid; overflow: hidden; min-width: 0; min-height: 0; touch-action: pan-y pinch-zoom; }
+.reader-stage {
+    display: grid; position: relative; overflow: hidden; min-width: 0; min-height: 0;
+    touch-action: pan-y pinch-zoom; overscroll-behavior-x: contain; user-select: none;
+}
+.reader-swipe-hint { display: none; }
+@media (pointer: coarse) {
+    .reader-swipe-hint:not([hidden]) {
+        display: block; position: absolute; inset: auto 0 16px;
+        font-size: 14px; text-align: center; color: #cedbe5; pointer-events: none;
+    }
+}
 .reader-stage.enlarged { overflow: auto; touch-action: auto; }
 .reader-book {
     position: relative; margin: auto; display: flex; width: max-content;
@@ -52,8 +62,9 @@
     text-align: center; cursor: pointer;
 }
 .reader-sheet button { color: #16565d; border-color: currentColor; }
+.reader-sheet.pending { color: #56677a; background: #f0f3f6; font-size: 14px; }
 .reader-sheet button:enabled:hover { color: white; }
-.reader-sheet img { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: contain; }
+.reader-sheet img { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: contain; pointer-events: none; }
 .enlarged .reader-sheet { cursor: auto; }
 .paired .reader-sheet::after {
     content: ""; position: absolute; inset: 0;
@@ -64,6 +75,7 @@
     position: absolute; top: 0; z-index: 2; backface-visibility: hidden; pointer-events: none;
     box-shadow: 0 0 30px #0003;
 }
+.reader-sheet.neighbor { position: absolute; top: 0; pointer-events: none; }
 @media (max-width: 540px) {
     .reader-bar, .reader-controls { gap: 6px; font-size: 14px; }
     .reader-bar > svg { display: none; }
