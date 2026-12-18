@@ -1205,3 +1205,12 @@ exports.uploadSensunShopImage = functions.runWith({ memory: '512MB', timeoutSeco
 
 exports.saveBusinessCatalog = require('./catalog').saveBusinessCatalog;
 exports.getBusinessCatalog = require('./public_catalog').getBusinessCatalog;
+
+const { onRequest } = require("firebase-functions/v2/https");
+const { createCatalogUpload } = require("./catalog_upload");
+exports.uploadCatalogPage = onRequest({
+    region: "us-central1",
+    cors: ["https://multiideassv.com", "https://www.multiideassv.com",
+        "https://sensunshopweb.web.app", "https://sensunshopweb.firebaseapp.com"],
+    memory: "512MiB", timeoutSeconds: 160, maxInstances: 3, concurrency: 1
+}, createCatalogUpload({ verifyToken: token => getAuth().verifyIdToken(token, true) }));

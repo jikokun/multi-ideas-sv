@@ -1,66 +1,51 @@
-import { auth, GoogleAuthProvider, reauthenticateWithPopup } from "/firebase-config.js";
+import { auth } from "/firebase-config.js";
 
+const endpoint = "https://us-central1-sensunshopweb.cloudfunctions.net/uploadCatalogPage";
 const types = ["image/jpeg", "image/png", "image/webp"];
 
-export async function connectDrive() {
-    const provider = new GoogleAuthProvider();
-    provider.addScope("https://www.googleapis.com/auth/drive.file");
-    const result = await reauthenticateWithPopup(auth.currentUser, provider);
-    const token = GoogleAuthProvider.credentialFromResult(result)?.accessToken;
-    if (!token) throw new Error("No se pudo conectar a Drive.");
-
-    async function request(path, options = {}) {
-        const response = await fetch("https://www.googleapis.com/" + path, {
-            ...options,
-            headers: { Authorization: "Bearer " + token, ...options.headers }
-        });
-        if (!response.ok) {
-            if (response.status === 401) throw new Error("Volvé a conectar Drive para continuar.");
-            throw new Error("Drive rechazó la operación. Revisá el acceso, la API de Drive y el espacio disponible.");
-        }
-        return response.json();
+// Dejar margen para la petición HTTP de Functions. Las imágenes más grandes
+// se adaptan localmente sin modificar el original del dispositivo.
+const transportBytes = 28_000_000;
+async function prepare(file, optimize) {
+    if (!types.includes(file.type)) throw new Error("Usá una imagen JPG, PNG o WebP.");
+    if (!optimize) return file;
+    const image = await createImageBitmap(file).catch(() => null);
+    if (!image) throw new Error("El navegador no pudo abrir esta imagen. Podés pegar su enlace de Drive.");
+    try {
+        const canvas = document.createElement("canvas");
+        const scale = Math.min(1, 3600 / Math.max(image.width, image.height));
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.94));
+        if (!blob) throw new Error("No se pudo preparar la imagen para el visor.");
+        return blob;
+    } finally {
+        image.close();
     }
+}
 
-    function post(path, body) {
-        return request("drive/v3/files" + path, {
-            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
-        });
+export async function uploadPage(file, slug, user) {
+    if (!user || user !== auth.currentUser) throw new Error("La sesión del panel cambió.");
+    let optimized = file.size > transportBytes;
+    async function send() {
+        const body = await prepare(file, optimized);
+        if (user !== auth.currentUser) throw new Error("La sesión del panel cambió.");
+        const token = await user.getIdToken();
+        return fetch(endpoint + "?slug=" + encodeURIComponent(slug), {
+            method: "POST",
+            headers: { Authorization: "Bearer " + token, "Content-Type": "application/octet-stream" },
+            body
+        }).catch(() => { throw new Error("No se pudo conectar al servicio de subida. Revisá tu conexión."); });
     }
-
-    // Busca solo carpetas creadas por esta aplicación. La carpeta permanece privada.
-    async function folderFor(slug) {
-        const q = "trashed=false and mimeType='application/vnd.google-apps.folder' and " +
-            "appProperties has { key='catalogo' and value='" + slug + "' }";
-        const { files } = await request("drive/v3/files?q=" + encodeURIComponent(q) + "&fields=files(id)");
-        if (files.length) return files[0].id;
-        const folder = await post("", {
-            name: "Catálogo · " + slug, mimeType: "application/vnd.google-apps.folder",
-            appProperties: { catalogo: slug }
-        });
-        return folder.id;
+    let response = await send();
+    if (response.status === 413 && !optimized) {
+        optimized = true;
+        response = await send();
     }
-
-    async function upload(file, folder) {
-        if (!types.includes(file.type) || file.size > 5_000_000) {
-            throw new Error("Usá imágenes JPG, PNG o WebP de hasta 5 MB.");
-        }
-        const bitmap = await createImageBitmap(file).catch(() => null);
-        if (!bitmap) throw new Error("No se pudo leer la imagen.");
-        bitmap.close();
-        const boundary = "catalogo-" + crypto.randomUUID();
-        const metadata = JSON.stringify({ name: file.name, parents: [folder] });
-        const body = new Blob([
-            "--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" + metadata,
-            "\r\n--" + boundary + "\r\nContent-Type: " + file.type + "\r\n\r\n", file,
-            "\r\n--" + boundary + "--\r\n"
-        ], { type: "multipart/related; boundary=" + boundary });
-        const { id } = await request("upload/drive/v3/files?uploadType=multipart&fields=id", { method: "POST", body });
-        try {
-            await post("/" + id + "/permissions", { type: "anyone", role: "reader", allowFileDiscovery: false });
-        } catch {
-            throw new Error("Se guardó en Drive, pero no se pudo compartir. Revisá los permisos y pegá el enlace.");
-        }
-        return id;
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !/^[\w-]{10,128}$/.test(result?.id)) {
+        throw new Error(result?.error || "El servicio de subida no respondió correctamente. Intentá de nuevo.");
     }
-    return { folderFor, upload };
+    return { id: result.id, optimized };
 }

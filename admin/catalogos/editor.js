@@ -2,7 +2,7 @@ import { auth, rtdb, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, si
 import { get, ref, set, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 import { createSlug, driveId, loadImage, MAX_PAGES, validPages } from "/catalogo/model.js";
 import { showReader } from "/catalogo/reader.js";
-import { connectDrive } from "./drive.js";
+import { uploadPage } from "./drive.js?v=2";
 
 const $ = id => document.getElementById(id);
 const main = document.querySelector("main");
@@ -86,6 +86,12 @@ onAuthStateChanged(auth, async user => {
     }
 });
 
+function bookStatus(book) {
+    if (!book) return "Sin guardar";
+    if (book.enabled === false) return "Deshabilitado";
+    return book.published ? "Publicado" : "Borrador";
+}
+
 function renderList() {
     const list = $("list");
     list.replaceChildren();
@@ -96,8 +102,9 @@ function renderList() {
         const label = document.createElement("strong");
         const status = document.createElement("small");
         label.textContent = book.title;
-        status.textContent = (book.published ? "Publicado" : "Borrador") + " · " + (book.pages?.length || 0) + " pág.";
-        status.classList.toggle("live", book.published);
+        status.textContent = bookStatus(book) + " · " + (book.pages?.length || 0) + " pág.";
+        status.classList.toggle("live", book.published && book.enabled !== false);
+        status.classList.toggle("paused", book.enabled === false);
         button.append(label, status);
         button.setAttribute("aria-current", slug === current);
         button.onclick = () => { if (discard()) edit(slug); };
@@ -115,22 +122,56 @@ function edit(slug) {
     $("urls").value = "";
     resetFiles();
     $("heading").textContent = book?.title || "Nuevo catálogo";
-    $("state").textContent = book ? (book.published ? "Publicado" : "Borrador") : "Sin guardar";
     $("save").textContent = book?.published ? "Guardar cambios" : "Guardar borrador";
     $("publish").textContent = book?.published ? "Retirar publicación" : "Publicar";
     $("publish").classList.toggle("primary", !book?.published);
     $("sharing").hidden = !book;
     $("hint").hidden = !!book;
-    $("visit").hidden = !book?.published;
     $("link").value = $("visit").href = book ? "https://multiideassv.com/catalogo/?id=" + slug : "";
-    $("linkNote").textContent = book?.published
-        ? "Al guardar, los cambios se verán en este mismo enlace."
-        : "Enlace reservado. Solo funcionará cuando publiques el catálogo.";
     dirty = false;
     notify();
+    renderAccess();
     renderList();
     renderPages();
 }
+
+function renderAccess() {
+    const book = library[current];
+    const paused = book?.enabled === false;
+    $("state").textContent = dirty ? "Cambios sin guardar" : bookStatus(book);
+    $("state").classList.toggle("paused", paused);
+    $("toggleAccess").hidden = !book?.published && !paused;
+    $("toggleAccess").textContent = paused ? "Habilitar enlace" : "Deshabilitar enlace";
+    $("toggleAccess").classList.toggle("resume", paused);
+    $("visit").hidden = !book?.published || paused;
+    $("linkNote").textContent = paused
+        ? "Enlace deshabilitado. Se conservan las páginas y la dirección."
+        : book?.published ? "El enlace está activo. Podés suspenderlo sin borrar las páginas."
+            : "Enlace reservado. Solo funcionará cuando publiques el catálogo.";
+}
+
+// Solo cambia el acceso a la versión guardada. Los cambios locales siguen en el editor.
+$("toggleAccess").onclick = async () => {
+    const book = library[current];
+    if (!book || busy) return;
+    const enabled = book.enabled === false;
+    if (!enabled && !confirm("¿Deshabilitar el enlace de «" + book.title + "»? Podrás reactivarlo con la misma dirección.")) return;
+    const generation = session;
+    lock(true);
+    try {
+        const record = { ...book, enabled, revision: book.revision + 1, updatedAt: serverTimestamp() };
+        await set(ref(rtdb, "catalogos/" + current), record);
+        if (generation !== session) return;
+        library[current] = { ...record, updatedAt: Date.now() };
+        renderAccess();
+        renderList();
+        notify(enabled ? (book.published ? "Enlace habilitado." : "Habilitado. Falta publicar el borrador.") : "Enlace deshabilitado.");
+    } catch {
+        if (generation === session) notify("No se pudo cambiar el acceso. Revisá la conexión y la versión del catálogo.", true);
+    } finally {
+        if (generation === session) lock(false);
+    }
+};
 
 function renderPages() {
     $("count").textContent = pages.length + " / " + MAX_PAGES;
@@ -195,6 +236,7 @@ function resetFiles() {
     $("files").value = "";
     $("uploadLabel").textContent = "Subir a mi Drive";
     $("cancelFiles").hidden = true;
+    $("progress").textContent = "";
 }
 
 $("files").onchange = () => {
@@ -215,27 +257,31 @@ $("upload").onclick = async () => {
     let result = "Imágenes agregadas. Guardá los cambios del catálogo.";
     let failed = false;
     try {
-        const drive = await connectDrive();
-        if (generation !== session) return;
+        const user = auth.currentUser;
         pendingSlug ||= current || createSlug(title);
-        const folder = await drive.folderFor(pendingSlug);
         const total = selected.length;
+        let optimizedCount = 0;
         for (let i = 0; i < total; i++) {
             if (generation !== session) return;
-            notify("Subiendo imagen " + (i + 1) + " de " + total + "…");
-            const id = await drive.upload(selected[0], folder);
+            $("progress").textContent = "Subiendo " + (i + 1) + " de " + total + " · " + selected[0].name;
+            const { id, optimized } = await uploadPage(selected[0], pendingSlug, user);
             if (generation !== session) return;
+            if (optimized) optimizedCount++;
             pages.push(id);
             selected.shift();
             changed();
         }
+        if (optimizedCount) result += " Imágenes optimizadas: " + optimizedCount + ".";
     } catch (error) {
         failed = true;
-        result = error.code ? "Autorizá Drive con la misma cuenta de Google o pegá los enlaces." : error.message;
+        result = error.code?.startsWith("auth/") ? "No se pudo validar tu sesión. Revisá la conexión." : error.message;
     } finally {
         if (generation === session) {
             if (!selected.length) resetFiles();
-            else $("uploadLabel").textContent = "Reintentar (" + selected.length + ")";
+            else {
+                $("uploadLabel").textContent = "Reintentar (" + selected.length + ")";
+                $("progress").textContent = "Pendiente · " + selected[0].name + ". " + result;
+            }
             lock(false);
             renderPages();
             notify(result, failed);
@@ -254,7 +300,8 @@ async function save(published) {
     const previous = library[current];
     if (previous?.published && !published && !confirm("¿Guardar como borrador y desactivar el enlace público?")) return;
     const slug = current || pendingSlug || createSlug(title);
-    const record = { title, published, revision: (previous?.revision || 0) + 1, updatedAt: serverTimestamp() };
+    const record = { title, published, enabled: previous?.enabled !== false,
+        revision: (previous?.revision || 0) + 1, updatedAt: serverTimestamp() };
     if (pages.length) record.pages = [...pages];
     const generation = session;
     lock(true);
@@ -265,7 +312,8 @@ async function save(published) {
         library[slug] = { ...record, updatedAt: Date.now() };
         $("search").value = "";
         edit(slug);
-        notify(published ? "Catálogo publicado. Ya podés compartir el enlace." : "Borrador guardado.");
+        notify(!record.enabled ? "Guardado. El enlace sigue deshabilitado."
+            : published ? "Catálogo publicado. Ya podés compartir el enlace." : "Borrador guardado.");
     } catch {
         if (generation === session) {
             lock(false);

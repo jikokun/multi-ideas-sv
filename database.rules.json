@@ -5,13 +5,14 @@
     "catalogos": {
       ".read": "auth != null && auth.token.admin === true",
       "$slug": {
-        ".read": "data.child('published').val() === true",
+        ".read": "data.child('published').val() === true && data.child('enabled').val() !== false",
         ".write": "auth != null && auth.token.admin === true && newData.exists() && ((!data.exists() && newData.child('revision').val() === 1) || (data.exists() && newData.child('revision').val() === data.child('revision').val() + 1))",
         ".validate": "$slug.matches(/^[a-z0-9-]{1,48}-[a-f0-9]{16}$/) && newData.hasChildren(['title','revision','updatedAt','published']) && (newData.child('published').val() === false || newData.child('pages/0').exists())",
         "title": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 90" },
         "revision": { ".validate": "newData.isNumber()" },
         "updatedAt": { ".validate": "newData.isNumber() && newData.val() <= now" },
         "published": { ".validate": "newData.isBoolean()" },
+        "enabled": { ".validate": "newData.isBoolean()" },
         "pages": {
           ".validate": "newData.hasChild('0')",
           "$index": {

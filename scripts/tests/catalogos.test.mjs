@@ -85,6 +85,16 @@ test("emulador RTDB: borradores privados, lectura individual y protección de ve
     assert.equal(await request(null), 200);
     assert.equal(await request(null, undefined, "/catalogos"), 401);
     assert.equal(await request(false, { ...draft, revision: 3 }), 401);
-    assert.equal(await request(true, { ...draft, revision: 3 }), 200);
+    const paused = { ...live, pages: [id], enabled: false, revision: 3 };
+    assert.equal(await request(true, { ...paused, enabled: "false" }), 401);
+    assert.equal(await request(true, paused), 200);
+    assert.equal(await request(null), 401);
+    assert.equal(await request(false), 401);
+    assert.equal(await request(null, undefined, path + "/pages"), 401);
+    assert.equal(await request(true), 200);
+    assert.equal(await request(false, { ...paused, enabled: true, revision: 4 }), 401);
+    assert.equal(await request(true, { ...paused, enabled: true, revision: 4 }), 200);
+    assert.equal(await request(null), 200);
+    assert.equal(await request(true, { ...draft, revision: 5 }), 200);
     assert.equal(await request(null), 401);
 });
