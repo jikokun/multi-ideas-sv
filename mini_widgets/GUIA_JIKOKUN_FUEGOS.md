@@ -3,9 +3,10 @@
 Widget independiente alojado en `mini_widgets/jikokun_fuegos.html`. Incluye 12
 animaciones, sonidos de respaldo incluidos, límites de rendimiento, ajustes por
 evento y conexión opcional al WebSocket local de Streamer.bot. Al conectarse,
-escucha `Kick.ChatMessage` y acepta `!bum1` hasta `!bum12`, en orden según los 12
-efectos de la biblioteca. `!bum6` a `!bum12` tienen un cooldown global de 30
-segundos por comando; `!bum1` a `!bum5` no tienen cooldown.
+escucha `Kick.ChatMessage` y `Command.Triggered`, así acepta mensajes directos y
+comandos registrados en Streamer.bot. `!bum1` hasta `!bum12` corresponden en orden
+a los 12 efectos de la biblioteca. `!bum6` a `!bum12` tienen un cooldown global
+de 30 segundos por comando; `!bum1` a `!bum5` no tienen cooldown.
 
 ## Añadirlo como fuente de navegador
 
@@ -28,7 +29,8 @@ usarlo: la contraseña no se guarda en la URL OBS.
 
 En Streamer.bot, confirmá que Kick esté conectado y que el servidor WebSocket
 esté activo. El chat de Kick puede tener retrasos propios en la entrega de
-eventos a Streamer.bot.
+eventos a Streamer.bot. Para simular desde la sección Commands, registrá los
+comandos `!bum1` a `!bum12`; el widget escucha el evento `Command.Triggered`.
 
 ## Enlace público
 
