@@ -7,10 +7,12 @@ escucha `Kick.ChatMessage` y `Command.Triggered`, así acepta mensajes directos 
 comandos registrados en Streamer.bot. Detecta `bum1` hasta `bum12` en cualquier
 parte del mensaje, con o sin `!`, y usa el primer efecto encontrado. Un número
 inmediato después del efecto define la ráfaga, limitado de 1 a 5 (por ejemplo,
-`!bum1 5`). `bum6` a `bum12` tienen un cooldown global de 30 segundos por efecto;
-`bum1` a `bum5` no tienen cooldown. Las ráfagas con multiplicador ignoran el
-límite de estallidos simultáneos y salen con 95 ms de separación; el máximo de
-objetos en pantalla sigue aplicando.
+`!bum1 5`). Se pueden combinar hasta tres efectos distintos por mensaje, por
+ejemplo `!bun2 bum4 bum6` o `bum3 5 bum7 5`. Cada ráfaga llega hasta cinco.
+`bum6` a `bum12` tienen un cooldown global de 30 segundos por efecto; `bum1` a
+`bum5` no tienen cooldown. Las combinaciones y ráfagas con multiplicador ignoran
+el límite de estallidos simultáneos y salen con 95 ms de separación; el máximo
+de objetos en pantalla sigue aplicando.
 
 ## Añadirlo como fuente de navegador
 
