@@ -8,7 +8,9 @@ comandos registrados en Streamer.bot. Detecta `bum1` hasta `bum12` en cualquier
 parte del mensaje, con o sin `!`, y usa el primer efecto encontrado. Un número
 inmediato después del efecto define la ráfaga, limitado de 1 a 5 (por ejemplo,
 `!bum1 5`). `bum6` a `bum12` tienen un cooldown global de 30 segundos por efecto;
-`bum1` a `bum5` no tienen cooldown.
+`bum1` a `bum5` no tienen cooldown. Las ráfagas con multiplicador ignoran el
+límite de estallidos simultáneos y salen con 95 ms de separación; el máximo de
+objetos en pantalla sigue aplicando.
 
 ## Añadirlo como fuente de navegador
 
