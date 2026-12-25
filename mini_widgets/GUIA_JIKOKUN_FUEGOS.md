@@ -1,0 +1,30 @@
+# Fuegos de la Manada en OBS
+
+Widget independiente alojado en `mini_widgets/jikokun_fuegos.html`. Incluye 12
+animaciones, sonidos de respaldo incluidos, límites de rendimiento, ajustes por
+evento y conexión opcional al WebSocket local de Streamer.bot.
+
+## Añadirlo como fuente de navegador
+
+1. Abrí la página del widget y configurá los efectos que querés usar.
+2. En **Guardar / exportar**, elegí **Copiar URL OBS**.
+3. En OBS agregá una **Fuente de navegador**, pegá la URL y usá 1920 × 1080.
+4. Activá el control de audio de la fuente si querés escuchar sus efectos.
+
+La URL usa `overlay=1` y es transparente. Para una prueba sin Streamer.bot,
+**Vista transparente** abre una demo de los efectos. Los ajustes incluidos en la
+URL se actualizan al volver a copiarla desde el panel.
+
+## Streamer.bot
+
+El overlay se conecta al WebSocket de `127.0.0.1` con el puerto configurado en el
+panel (8080 por defecto). Activá el servidor WebSocket en Streamer.bot y mantené
+el puerto accesible solo desde la PC local; no lo expongás a Internet. Si el
+servidor requiere autenticación, revisá la compatibilidad del overlay antes de
+usarlo: la contraseña no se guarda en la URL OBS.
+
+## Enlace público
+
+`https://multiideassv.com/mini_widgets/jikokun_fuegos.html`
+
+El enlace queda activo después de publicar la actualización del sitio.

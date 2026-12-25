@@ -114,6 +114,7 @@ export const PUBLIC_FILES = Object.freeze(
   "mini_widgets/widget_clima_moderno.html",
   "mini_widgets/widget_clima_reloj.html",
   "mini_widgets/widget_contador_cuenta_atras.html",
+  "mini_widgets/jikokun_fuegos.html",
   "mini_widgets/widget_kick_counter.html",
   "mini_widgets/widget_metas.html",
   "mini_widgets/widget_publicidad.html",
