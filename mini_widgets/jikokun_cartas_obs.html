@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Jikokun · Mostrador OBS</title>
+<style>
+:root{color-scheme:dark;--aqua:#53f0d9;--scale:1;--gap:26px}
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent!important;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.stage{position:fixed;inset:var(--gap);display:flex;justify-content:flex-end;align-items:flex-start;pointer-events:none}
+.stage[data-pos="top-left"]{justify-content:flex-start}.stage[data-pos="bottom-right"]{align-items:flex-end}.stage[data-pos="bottom-left"]{justify-content:flex-start;align-items:flex-end}.stage[data-pos="top-center"]{justify-content:center}.stage[data-pos="bottom-center"]{justify-content:center;align-items:flex-end}
+.notice{width:min(480px,calc(100vw - 2 * var(--gap)));min-height:186px;display:flex;gap:17px;align-items:center;padding:12px 20px 12px 12px;background:linear-gradient(135deg,rgba(9,34,43,.98),rgba(14,48,55,.96));border:1.5px solid #4ad9c3;border-radius:20px;box-shadow:0 10px 25px #0009;transform-origin:top right;transform:scale(var(--scale));position:relative;overflow:hidden;opacity:0;visibility:hidden;translate:0 0;transition:opacity .4s ease,visibility 0s linear .4s}
+.stage[data-pos*="bottom"] .notice{transform-origin:bottom right}.stage[data-pos*="left"] .notice{transform-origin:left top}
+.notice.show{visibility:visible;opacity:1;translate:0 0;transition:none;animation:slideIn .48s cubic-bezier(.18,.75,.24,1) both}@keyframes slideIn{from{translate:0 calc(-100% - var(--gap));opacity:0}to{translate:0 0;opacity:1}}.notice::after{content:"";position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--aqua);transform-origin:left;transform:scaleX(0)}
+.notice.show::after{animation:duration var(--duration,5s) linear 1}
+@keyframes duration{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+.card{width:120px;aspect-ratio:5/7;object-fit:contain;flex:none;border-radius:9px;border:1px solid #7cdbcb;filter:drop-shadow(0 3px 9px #0008)}
+.info{min-width:0;flex:1;align-self:stretch;display:flex;flex-direction:column;justify-content:space-evenly;text-align:center;gap:0;padding-block:4px}.user,.sub,.title{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.12}
+.user{font-size:27px;font-weight:800;color:#53f0d9}.sub{font-size:25px;font-weight:750;color:#b5d9d7}.title{font-size:29px;color:#f1fffd;font-weight:850}
+@media(prefers-reduced-motion:reduce){.notice{transition:none;translate:0}.notice.show{animation:none}.notice.show::after{animation:none}}
+.notice.challenge{pointer-events:auto;border-color:#e6bf75;min-height:225px}.notice.challenge .user{color:#e6bf75}.notice.challenge::after{background:#e6bf75}.notice.challenge.show::after{animation:none}.controls{display:flex;flex-direction:column;gap:7px;margin-top:5px}.controls[hidden]{display:none}.choices{display:flex;gap:8px;justify-content:center}.choices button{flex:1;padding:9px 8px;border:0;border-radius:10px;font-size:16px;font-weight:800;cursor:pointer;background:#53f0d9;color:#07191d}.choices button:last-child{background:#3c5057;color:#f7fafa}.choices button:disabled{opacity:.55;cursor:default}.decision-status{font-size:13px;color:#e6bf75;margin:0;text-align:center}
+</style>
+</head>
+<body>
+<div class="stage" id="stage" data-pos="top-right">
+<article class="notice" id="notice" role="status" aria-live="polite">
+<img class="card" id="card" alt="">
+<div class="info"><p class="user" id="user"></p><p class="sub" id="sub">compró</p><p class="title" id="title"></p><div class="controls" id="controls" hidden><div class="choices"><button id="yes" type="button">Aceptar</button><button id="no" type="button">Rechazar</button></div><p class="decision-status" id="decision-status"></p></div></div>
+</article>
+</div>
+<script type="module">
+const params = new URLSearchParams(location.search);
+const preview = ['1','challenge'].includes(params.get('preview'));
+const key = new URLSearchParams(location.hash.slice(1)).get('key') || '';
+const endpoint = 'https://us-central1-sensunshopweb.cloudfunctions.net/jikokunObsFeed';
+const byId = id => document.getElementById(id);
+const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
+const position = params.get('pos') || 'top-right';
+if(['top-right','top-left','bottom-right','bottom-left','top-center','bottom-center'].includes(position))byId('stage').dataset.pos=position;
+document.documentElement.style.setProperty('--scale',clamp(Number(params.get('scale'))||1,.65,1.6));
+const duration = clamp(Number(params.get('seconds'))||5,3,10)*1000;
+document.documentElement.style.setProperty('--duration',duration+'ms');
+const allowed = new Set((params.get('cards')||'').split(',').filter(x=>/^c\d{2}$/.test(x)));
+const gradeFilter = new Set((params.get('grades')||'').split(',').map(x=>x.toLowerCase()).filter(Boolean));
+const disabled = params.get('purchases') === '0';
+let catalog = {}, queue = [], showing = false, startedAt=Date.now(), seen = new Set();
+try { seen = new Set(JSON.parse(sessionStorage.getItem('jikokun-obs-seen-v1')||'[]')); } catch {}
+function remember(id){seen.add(id); if(seen.size>400)seen.delete(seen.values().next().value);try{sessionStorage.setItem('jikokun-obs-seen-v1',JSON.stringify([...seen]));}catch{}}
+const sleep = ms=>new Promise(r=>setTimeout(r,ms));
+async function display(event){
+ const c=catalog[event.cardId];if(!c)return;
+ const n=byId('notice'), challenge=event.kind==='challenge';
+ byId('card').src='./jikokun_cartas_obs/'+c.image;byId('card').alt=c.name;
+ byId('user').textContent=event.username;byId('title').textContent=c.name;
+ byId('sub').textContent=challenge?'te reta a':'compró';
+ n.classList.toggle('challenge',challenge);
+ byId('controls').hidden=!challenge;
+ byId('decision-status').textContent=challenge?(c.price.toLocaleString('es-SV')+' JP · pendiente'):'';
+ function fitLine(el,max,min){el.style.fontSize=max+'px';while(max>min&&el.scrollWidth>el.clientWidth){el.style.fontSize=(--max)+'px';}}
+ fitLine(byId('user'),27,17);fitLine(byId('title'),29,18);
+ try{await byId('card').decode();}catch{}
+ n.classList.add('show');
+ if(!challenge){await sleep(duration);}
+ else{
+  const yes=byId('yes'),no=byId('no'),message=byId('decision-status');
+  yes.disabled=false;no.disabled=false;
+  let busy=false,done=false;
+  const run=async decision=>{
+   if(busy||done)return; busy=true;yes.disabled=true;no.disabled=true;
+   message.textContent=decision==='accepted'?'Confirmando canje...':'Rechazando...';
+   try {
+    let status=decision;
+    if(!preview){
+     const res=await fetch('./jikokun_cartas_obs/decision',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({id:event.id,decision}),cache:'no-store',signal:AbortSignal.timeout(25000)});
+     const data=await res.json();if(!res.ok||!data.ok)throw Error(data.error||'No se confirmó. Reintentá.');
+     status=data.event.status;
+    }
+    message.textContent=status==='accepted'?'Reto aceptado':status==='rejected'?'Reto rechazado':status==='insufficient'?'Saldo insuficiente':'Estado: '+status;
+    done=true;await sleep(1800);
+   }catch(err){message.textContent=err.message||'Reintentá';yes.disabled=false;no.disabled=false;}
+   finally{busy=false;}
+  };
+  yes.onclick=()=>void run('accepted');no.onclick=()=>void run('rejected');
+  const deadline=Math.min(Date.now()+90000,event.timestamp+600000);
+  while((!done&&Date.now()<deadline)||busy)await sleep(250);
+  yes.onclick=null;no.onclick=null;
+ }
+ n.classList.remove('show');await sleep(450);
+ byId('controls').hidden=true;n.classList.remove('challenge');
+}
+
+async function drain(){if(showing)return;showing=true;try{while(queue.length){const e=queue.shift();if(preview||Date.now()-e.timestamp<(e.kind==='challenge'?600000:90000))await display(e);}}finally{showing=false;if(queue.length)void drain();}}
+function accept(e,restore=false){
+ if(!e||!['purchase','challenge'].includes(e.kind)||typeof e.id!=='string'||typeof e.username!=='string'||!Number.isSafeInteger(e.timestamp)||!catalog[e.cardId]||seen.has(e.id))return;
+ if(e.kind==="challenge"&&e.status&&!['pending','processing'].includes(e.status))return; remember(e.id);const card=catalog[e.cardId];if(e.kind==='purchase'&&(disabled||allowed.size&&!allowed.has(e.cardId)||gradeFilter.size&&!gradeFilter.has(card.grade.toLowerCase())))return; if((!restore&&e.timestamp<startedAt-3000)||Date.now()-e.timestamp>(e.kind==='challenge'?600000:90000))return;
+ if(queue.length>=10)return;queue.push(e);void drain();
+}
+async function begin(){
+ const result=await fetch('./jikokun_cartas_obs/catalogo.json',{cache:'no-store'});if(!result.ok)return;catalog=await result.json();
+ if(preview){const testChallenge=params.get('preview')==='challenge';queue.push({id:'preview',kind:testChallenge?'challenge':'purchase',cardId:testChallenge?'r01':'c05',username:'Usuario de prueba',timestamp:Date.now()});void drain();return;}
+ if(!key||key.length<32)return;
+ try{const pending=await fetch('./jikokun_cartas_obs/decision',{headers:{Authorization:'Bearer '+key},cache:'no-store',signal:AbortSignal.timeout(12000)});if(pending.ok){ const d=await pending.json(); if(Array.isArray(d.events))d.events.forEach(e=>{seen.delete(e.id);accept(e,true);});}}catch{} 
+ let delay=4000;
+ async function poll(){
+  try{const res=await fetch(endpoint,{method:'GET',headers:{Authorization:'Bearer '+key},cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000)});
+   if(res.status===401||res.status===403){return;}
+   if(!res.ok)throw Error('feed');const data=await res.json();if(Array.isArray(data.events))data.events.sort((a,b)=>a.timestamp-b.timestamp).forEach(accept);delay=4000;
+  }catch{delay=Math.min(delay*2,30000);}
+  setTimeout(poll,delay);
+ }
+ void poll();
+}
+begin().catch(()=>{});
+</script>
+</body>
+</html>

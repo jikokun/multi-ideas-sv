@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Jikokun · Mostrador OBS</title>
+<style>
+:root{color-scheme:dark;--aqua:#53f0d9;--scale:1;--gap:26px}
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent!important;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.stage{position:fixed;inset:var(--gap);display:flex;justify-content:flex-end;align-items:flex-start;pointer-events:none}
+.stage[data-pos="top-left"]{justify-content:flex-start}.stage[data-pos="bottom-right"]{align-items:flex-end}.stage[data-pos="bottom-left"]{justify-content:flex-start;align-items:flex-end}.stage[data-pos="top-center"]{justify-content:center}.stage[data-pos="bottom-center"]{justify-content:center;align-items:flex-end}
+.notice{width:min(420px,calc(100vw - 2 * var(--gap)));min-height:145px;display:flex;gap:14px;align-items:center;padding:12px 17px 12px 12px;background:linear-gradient(135deg,rgba(9,34,43,.98),rgba(14,48,55,.96));border:1.5px solid #4ad9c3;border-radius:20px;box-shadow:0 10px 25px #0009;transform-origin:top right;transform:scale(var(--scale));position:relative;overflow:hidden;opacity:0;visibility:hidden;transition:opacity .28s ease,translate .28s ease;translate:0 -10px}
+.stage[data-pos*="bottom"] .notice{transform-origin:bottom right;translate:0 10px}.stage[data-pos*="left"] .notice{transform-origin:left top}
+.notice.show{visibility:visible;opacity:1;translate:0 0}.notice::after{content:"";position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--aqua);transform-origin:left;transform:scaleX(0)}
+.notice.show::after{animation:duration var(--duration,5s) linear 1}
+@keyframes duration{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+.card{width:92px;aspect-ratio:5/7;object-fit:contain;flex:none;border-radius:9px;border:1px solid #7cdbcb;filter:drop-shadow(0 3px 9px #0008)}
+.info{min-width:0;flex:1}.tag{text-transform:uppercase;font-size:11px;font-weight:800;letter-spacing:1.15px;color:var(--aqua);margin:0 0 5px}
+.user{font-size:19px;font-weight:750;color:#eaf6f7;margin:0;overflow-wrap:anywhere;line-height:1.1}
+.sub{font-size:13px;color:#b5d9d7;margin:4px 0}.title{font-size:23px;line-height:1.08;color:white;font-weight:850;margin:6px 0;overflow-wrap:anywhere}
+.grade{display:inline-flex;padding:4px 9px;border-radius:999px;background:#173d43;border:1px solid #32666a;color:#a6fff0;font-size:11px;font-weight:750}
+@media(prefers-reduced-motion:reduce){.notice{transition:none;translate:0}.notice.show::after{animation:none}}
+</style>
+</head>
+<body>
+<div class="stage" id="stage" data-pos="top-right">
+<article class="notice" id="notice" role="status" aria-live="polite">
+<img class="card" id="card" alt="">
+<div class="info"><p class="tag" id="tag">Nueva carta adquirida</p><p class="user" id="user"></p><p class="sub" id="sub">ha comprado</p><p class="title" id="title"></p><span class="grade" id="grade"></span></div>
+</article>
+</div>
+<script type="module">
+const params = new URLSearchParams(location.search);
+const preview = params.get('preview') === '1';
+const key = new URLSearchParams(location.hash.slice(1)).get('key') || '';
+const endpoint = 'https://us-central1-sensunshopweb.cloudfunctions.net/jikokunObsFeed';
+const byId = id => document.getElementById(id);
+const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
+const position = params.get('pos') || 'top-right';
+if(['top-right','top-left','bottom-right','bottom-left','top-center','bottom-center'].includes(position))byId('stage').dataset.pos=position;
+document.documentElement.style.setProperty('--scale',clamp(Number(params.get('scale'))||1,.65,1.6));
+const duration = clamp(Number(params.get('seconds'))||5,3,10)*1000;
+document.documentElement.style.setProperty('--duration',duration+'ms');
+const allowed = new Set((params.get('cards')||'').split(',').filter(x=>/^c\d{2}$/.test(x)));
+const gradeFilter = new Set((params.get('grades')||'').split(',').map(x=>x.toLowerCase()).filter(Boolean));
+const disabled = params.get('purchases') === '0';
+let catalog = {}, queue = [], showing = false, startedAt=Date.now(), seen = new Set();
+try { seen = new Set(JSON.parse(sessionStorage.getItem('jikokun-obs-seen-v1')||'[]')); } catch {}
+function remember(id){seen.add(id); if(seen.size>400)seen.delete(seen.values().next().value);try{sessionStorage.setItem('jikokun-obs-seen-v1',JSON.stringify([...seen]));}catch{}}
+const sleep = ms=>new Promise(r=>setTimeout(r,ms));
+async function display(event){
+ const c=catalog[event.cardId];if(!c)return;
+ const n=byId('notice');byId('card').src='./jikokun_cartas_obs/'+c.image;byId('card').alt=c.name;
+ byId('user').textContent=event.username;byId('title').textContent=c.name;byId('grade').textContent='#'+c.number+' · '+c.grade;
+ byId('tag').textContent=preview?'Vista previa · no es un canje':'Nueva carta adquirida';byId('sub').textContent=preview?'Ejemplo de presentación':'ha comprado';
+ try{await byId('card').decode();}catch{}
+ n.classList.add('show');await sleep(duration);n.classList.remove('show');await sleep(450);
+}
+async function drain(){if(showing)return;showing=true;try{while(queue.length){const e=queue.shift();if(preview||Date.now()-e.timestamp<90000)await display(e);}}finally{showing=false;if(queue.length)void drain();}}
+function accept(e){
+ if(!e||e.kind!=='purchase'||typeof e.id!=='string'||typeof e.username!=='string'||!Number.isSafeInteger(e.timestamp)||!catalog[e.cardId]||seen.has(e.id))return;
+ remember(e.id);const card=catalog[e.cardId];if(disabled||allowed.size&&!allowed.has(e.cardId)||gradeFilter.size&&!gradeFilter.has(card.grade.toLowerCase())||e.timestamp<startedAt-3000||Date.now()-e.timestamp>90000)return;
+ if(queue.length>=10)return;queue.push(e);void drain();
+}
+async function begin(){
+ const result=await fetch('./jikokun_cartas_obs/catalogo.json',{cache:'force-cache'});if(!result.ok)return;catalog=await result.json();
+ if(preview){queue.push({id:'preview',kind:'purchase',cardId:'c05',username:'Vista previa',timestamp:Date.now()});void drain();return;}
+ if(!key||key.length<32||disabled)return;
+ let delay=4000;
+ async function poll(){
+  try{const res=await fetch(endpoint,{method:'GET',headers:{Authorization:'Bearer '+key},cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000)});
+   if(res.status===401||res.status===403){return;}
+   if(!res.ok)throw Error('feed');const data=await res.json();if(Array.isArray(data.events))data.events.sort((a,b)=>a.timestamp-b.timestamp).forEach(accept);delay=4000;
+  }catch{delay=Math.min(delay*2,30000);}
+  setTimeout(poll,delay);
+ }
+ void poll();
+}
+begin().catch(()=>{});
+</script>
+</body>
+</html>
